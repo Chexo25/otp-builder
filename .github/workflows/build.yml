@@ -6,10 +6,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { lfs: true }
+
       - uses: actions/setup-java@v5
         with: { distribution: 'temurin', java-version: '21' }
-      - run: |
+
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+
+      - name: Installer osmium-tool et gtfs-kit
+        run: |
+          sudo apt-get update && sudo apt-get install -y osmium-tool
+          pip install gtfs-kit shapely
+
+      - name: Extraire OSM sur l'Indre-et-Loire (37)
+        run: |
           curl -L --retry 3 -o centre.osm.pbf https://download.openstreetmap.fr/extracts/europe/france/centre-latest.osm.pbf
-          java -Xmx12G -jar otp-2.5.0-shaded.jar --build --save .
+          osmium extract -b 0.00,46.70,1.45,47.75 centre.osm.pbf -o indre-et-loire.osm.pbf
+          rm centre.osm.pbf
+
+      - name: Filtrer les GTFS multi-départementaux et nationaux sur le 37
+        run: |
+          python3 - << 'EOF'
+          import os
+          import gtfs_kit as gk
+          from shapely.geometry import box, Point
+
+          bbox = box(0.00, 46.70, 1.45, 47.75)
+          to_filter = ['remi-gtfs.zip', 'sncf-gtfs.zip']
+
+          for filename in to_filter:
+              if os.path.exists(filename):
+                  print(f"Filtrage de {filename}...")
+                  feed = gk.read_feed(filename, dist_units='km')
+                  stops_in = feed.stops[feed.stops.apply(lambda r: bbox.contains(Point(r.stop_lon, r.stop_lat)), axis=1)]
+                  trips_ids = feed.stop_times[feed.stop_times['stop_id'].isin(stops_in['stop_id'])]['trip_id'].unique()
+                  filtered = feed.restrict_to_trips(trips_ids)
+                  filtered.write(f'filtered_{filename}')
+                  os.remove(filename)
+          EOF
+
+      - name: Compiler le graphe OTP
+        run: java -Xmx13G -jar otp-2.5.0-shaded.jar --build --save .
+
       - uses: actions/upload-artifact@v4
-        with: { name: graph, path: graph.obj }
+        with:
+          name: graph
+          path: graph.obj
