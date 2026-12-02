@@ -41,7 +41,7 @@ jobs:
                   stops_in = feed.stops[feed.stops.apply(lambda r: bbox.contains(Point(r.stop_lon, r.stop_lat)), axis=1)]
                   trips_ids = feed.stop_times[feed.stop_times['stop_id'].isin(stops_in['stop_id'])]['trip_id'].unique()
                   filtered = feed.restrict_to_trips(trips_ids)
-                  filtered.write(f'filtered_{filename}')
+                  filtered.to_file(f'filtered_{filename}')
                   os.remove(filename)
           EOF
 
